@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JAY Mic ห้องคุยทดสอบ</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#1b1b1f;color:#eee;margin:0;padding:16px;max-width:480px;margin:auto}
+button,input{font-size:18px;padding:14px;border-radius:10px;border:0;width:100%;box-sizing:border-box;margin:6px 0}
+button{background:#3b82f6;color:#fff}button:disabled{opacity:.4}
+#code{font-size:40px;text-align:center;letter-spacing:6px;min-height:48px}
+meter{width:100%;height:22px}
+pre{font-size:12px;white-space:pre-wrap;background:#000;padding:10px;border-radius:8px;max-height:40vh;overflow:auto}
+</style>
+</head>
+<body>
+<h2>JAY Mic ห้องคุยทดสอบ</h2>
+<button id="mic">1. เปิดไมค์</button>
+<button id="host" disabled>2. สร้างห้อง</button>
+<div id="code"></div>
+<input id="join" inputmode="numeric" maxlength="6" placeholder="หรือใส่เลขห้องของเพื่อน">
+<button id="joinBtn" disabled>เข้าห้อง</button>
+<p>เสียงจากเพื่อน</p>
+<meter id="level" min="0" max="1" value="0"></meter>
+<audio id="remote" autoplay playsinline></audio>
+<pre id="log"></pre>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const log = (t) => { $("log").textContent = new Date().toLocaleTimeString("th-TH") + "  " + t + "\n" + $("log").textContent; };
+const PREFIX = "jaymic-test-";
+let stream, peer, call, context;
+
+async function openMic() {
+  if (navigator.audioSession) navigator.audioSession.type = "play-and-record";
+  stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  const track = stream.getAudioTracks()[0];
+  track.onmute = () => log("ไมค์ถูกระบบปิด");
+  track.onunmute = () => log("ไมค์กลับมาแล้ว");
+  track.onended = () => log("ไมค์หยุดทำงาน");
+  const sender = call?.peerConnection?.getSenders().find((s) => s.track?.kind === "audio");
+  if (sender) await sender.replaceTrack(track);
+  log("เปิดไมค์แล้ว");
+}
+
+function meter(remote) {
+  const analyser = context.createAnalyser();
+  context.createMediaStreamSource(remote).connect(analyser);
+  const data = new Uint8Array(analyser.fftSize);
+  const timer = setInterval(() => {
+    if ($("remote").srcObject !== remote) return clearInterval(timer);
+    analyser.getByteTimeDomainData(data);
+    $("level").value = Math.min(1, Math.max(...data.map((v) => Math.abs(v - 128))) / 64);
+  }, 100);
+}
+
+function useCall(next) {
+  call = next;
+  call.on("stream", (remote) => {
+    if ($("remote").srcObject === remote) return;
+    $("remote").srcObject = remote;
+    $("remote").play().catch(() => log("แตะหน้าจอหนึ่งครั้งเพื่อให้มีเสียง"));
+    meter(remote);
+    log("เชื่อมต่อกับเพื่อนแล้ว");
+  });
+  call.on("close", () => { call = undefined; log("เพื่อนออกจากห้อง"); });
+  call.on("error", (e) => log("สายมีปัญหา: " + e.type));
+}
+
+function makePeer(id) {
+  peer?.destroy();
+  call = undefined;
+  peer = id ? new Peer(id) : new Peer();
+  peer.on("error", (e) => log("ผิดพลาด: " + e.type));
+  peer.on("disconnected", () => { log("หลุดจากเซิร์ฟเวอร์จับคู่"); if (!peer.destroyed) peer.reconnect(); });
+  return peer;
+}
+
+$("mic").onclick = async () => {
+  context ??= new AudioContext();
+  try {
+    await openMic();
+    $("host").disabled = $("joinBtn").disabled = false;
+  } catch (e) { log("เปิดไมค์ไม่ได้: " + e.name); }
+};
+
+$("host").onclick = () => {
+  const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+  makePeer(PREFIX + code).on("open", () => { $("code").textContent = code; log("บอกเลขห้องให้เพื่อน"); });
+  peer.on("call", (incoming) => {
+    if (call) return incoming.close();
+    incoming.answer(stream);
+    useCall(incoming);
+  });
+};
+
+$("joinBtn").onclick = () => {
+  const code = $("join").value.trim();
+  if (!/^\d{6}$/.test(code)) return log("ใส่เลขห้อง 6 หลัก");
+  makePeer().on("open", () => { log("กำลังโทรเข้าห้อง"); useCall(peer.call(PREFIX + code, stream)); });
+};
+
+document.addEventListener("visibilitychange", async () => {
+  log(document.hidden ? "ออกจากหน้าเว็บ" : "กลับมาที่หน้าเว็บ");
+  if (document.hidden || !stream) return;
+  const track = stream.getAudioTracks()[0];
+  if (track.readyState === "ended" || track.muted) {
+    log("ลองเปิดไมค์ใหม่");
+    track.stop();
+    await openMic().catch((e) => log("เปิดไม่ได้: " + e.name));
+  }
+  context?.resume();
+  $("remote").play().catch(() => {});
+});
+document.addEventListener("click", () => { context?.resume(); if ($("remote").srcObject) $("remote").play().catch(() => {}); });
+</script>
+</body>
+</html>
