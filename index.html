@@ -48,12 +48,15 @@ nav button.on{background:#4f9d34}
 <header><div class="logo"><svg viewBox="0 0 12 12" shape-rendering="crispEdges"><path d="M4 1h4v6H4zM2 5h1v3H2zM9 5h1v3H9zM3 8h6v1H3zM5 9h2v2H5zM3 11h6v1H3z"/></svg></div><div><h1>JAY Mic</h1><p>คุยเสียงตอนเล่นมายคราฟ</p></div></header>
 <main>
 <section id="home">
+<div class="card" id="current" hidden><h2>คุณยังอยู่ในห้อง</h2><button class="main" id="toRoom">กลับไปที่ห้อง</button></div>
 <div class="card"><h2>เริ่มตรงนี้</h2><p class="dim">เปิด Minecraft ค้างไว้ก่อน แล้วค่อยกลับมาสร้างหรือเข้าห้อง</p><button id="game">เปิด Minecraft</button></div>
 <div class="card"><h2>สร้างห้องใหม่</h2><button class="main" id="host">สร้างห้อง</button></div>
 <div class="card"><h2>เข้าห้องเพื่อน</h2><input id="join" inputmode="numeric" maxlength="6" placeholder="เลขห้อง 6 หลัก"><button class="main" id="joinBtn">เข้าห้อง</button></div>
 </section>
 <section id="room" hidden>
+<button id="back">← หน้าแรก</button><div style="height:12px"></div>
 <div class="card"><div id="code"></div><div id="status"></div></div>
+<div class="card"><h2>เข้าเกม</h2><button class="main" id="realm">เข้า Realm ใน Minecraft</button><p class="dim" id="realmHint" style="margin:10px 0 0"></p></div>
 <button class="main" id="micBtn">ไมค์เปิดอยู่</button>
 <div class="card"><p class="dim">เสียงจากเพื่อน</p><meter id="level" min="0" max="1" value="0"></meter></div>
 <div class="row"><button id="deaf">ปิดหูฟัง</button><button class="danger" id="leave">ออกจากห้อง</button></div>
@@ -70,6 +73,7 @@ nav button.on{background:#4f9d34}
 <label>ตัดเสียงสะท้อน<input type="checkbox" id="echo" checked></label>
 <label>ปรับระดับไมค์อัตโนมัติ<input type="checkbox" id="gain" checked></label>
 <p class="dim" style="margin-top:12px">มีผลเมื่อเข้าห้องครั้งต่อไป</p></div>
+<div class="card"><h2>Realm ของคุณ</h2><p class="dim">วางลิงก์เชิญหรือโค้ดเชิญ Realm (เก็บไว้ในเครื่องนี้เท่านั้น)</p><input id="invite" placeholder="ลิงก์หรือโค้ดเชิญ" style="font-size:18px;letter-spacing:0" autocapitalize="off" autocorrect="off"></div>
 <div class="card"><h2>ทดสอบไมค์</h2><p class="dim">กดแล้วลองพูด แถบต้องขยับ</p><meter id="testLevel" min="0" max="1" value="0"></meter><button id="test">เริ่มทดสอบ</button></div>
 <div class="card"><h2>บันทึกการทำงาน</h2><p class="dim">แคปส่วนนี้ส่งมาเมื่อมีปัญหา</p><pre id="log"></pre></div>
 </section>
@@ -87,6 +91,8 @@ let stream, peer, call, context, inRoom = false, muted = false, deaf = false;
 function show(page) {
   if (page !== "settings") stopTest();
   for (const id of ["home", "room", "guide", "settings"]) $(id).hidden = id !== page;
+  $("current").hidden = !inRoom;
+  scrollTo(0, 0);
   $("tabHome").classList.toggle("on", page === "home" || page === "room");
   $("tabGuide").classList.toggle("on", page === "guide");
   $("tabSet").classList.toggle("on", page === "settings");
@@ -194,7 +200,18 @@ $("leave").onclick = leave;
 $("micBtn").onclick = () => { muted = !muted; stream?.getAudioTracks().forEach((t) => (t.enabled = !muted)); paint(); };
 $("deaf").onclick = () => { deaf = !deaf; paint(); };
 $("game").onclick = () => { location.href = "minecraft://"; };
-$("tabHome").onclick = () => show(inRoom ? "room" : "home");
+$("tabHome").onclick = () => show("home");
+$("back").onclick = () => show("home");
+$("toRoom").onclick = () => show("room");
+
+const inviteCode = () => $("invite").value.trim().replace(/\/+$/, "").split(/[\/=]/).pop();
+try { $("invite").value = localStorage.getItem("jay:invite") || ""; } catch {}
+$("invite").onchange = () => { try { localStorage.setItem("jay:invite", $("invite").value.trim()); } catch {} };
+$("realm").onclick = () => {
+  const code = inviteCode();
+  if (!/^[\w-]{6,30}$/.test(code)) { show("settings"); return alert("ใส่ลิงก์เชิญ Realm ก่อน"); }
+  location.href = "minecraft://acceptRealmInvite?inviteID=" + code;
+};
 $("tabSet").onclick = () => show("settings");
 $("tabGuide").onclick = () => show("guide");
 
